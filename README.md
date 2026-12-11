@@ -240,6 +240,7 @@ with open("api_result.png", "wb") as f:
 ## 7. 可靠性与资源管理
 
 - **单 Pipeline**：在 FastAPI lifespan 加载默认模型。相同模型的请求复用现有 Pipeline，切换模型时在推理槽内释放旧 Pipeline 后加载新模型。
+- **空闲卸载**：`MODEL_IDLE_TIMEOUT_SECONDS` 控制模型空闲多久后释放 Pipeline 和 CUDA 缓存，默认 1800 秒；设为 `0` 可关闭。卸载后下一次请求会自动重新加载模型，首次响应会更慢。
 - **串行推理**：同一时刻最多运行一个 GPU 推理任务；使用共享锁和有上限的等待队列，队列满返回 429。
 - **请求线程**：耗时同步推理放在线程池/同步路由中，避免阻塞整个 ASGI 事件循环。
 - **显存优化**：`dtype=torch.bfloat16` + `pipe.enable_model_cpu_offload()`，不要再对整个模型调用 `.to('cuda')`。

@@ -6,7 +6,7 @@ import json
 import logging
 import secrets
 from math import isqrt
-from time import perf_counter, time
+from time import monotonic, perf_counter, time
 
 from starlette.concurrency import run_in_threadpool
 
@@ -31,6 +31,20 @@ class ModelService:
         self.admitted = 0
         self.jobs = set()
         self.background_remover = None
+        self.last_used_at = monotonic()
+
+    def unload_if_idle(self):
+        """Release the active pipeline after the configured idle period."""
+        timeout = self.settings.model_idle_timeout_seconds
+        if timeout <= 0 or self.pipe is None or self.admitted:
+            return False
+        if monotonic() - self.last_used_at < timeout:
+            return False
+        self.torch.cuda.synchronize()
+        model = self.active_model
+        self.release_pipeline()
+        log.info("model_unloaded_idle", extra={"details": {"model": model, "idle_seconds": timeout}})
+        return True
 
     @property
     def ready(self):
@@ -177,6 +191,7 @@ class ModelService:
         code = None
         stage = "loading"
         try:
+            self.last_used_at = monotonic()
             cuda.reset_peak_memory_stats()
             self.select_model(params.model)
             stage = "inference"
@@ -219,6 +234,7 @@ class ModelService:
             log_exception(code, exc, request_id=request_id, stage=stage)
 
         finally:
+            self.last_used_at = monotonic()
             try:
                 if peak is None:
                     peak = cuda.max_memory_allocated()

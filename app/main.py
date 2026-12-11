@@ -39,6 +39,22 @@ async def retention_loop(settings):
         await prune(settings)
 
 
+async def idle_unload_loop(model):
+    while True:
+        await asyncio.sleep(min(30, max(1, model.settings.model_idle_timeout_seconds // 10)))
+        if model.settings.model_idle_timeout_seconds <= 0 or model.lock.locked():
+            continue
+        try:
+            await asyncio.wait_for(model.lock.acquire(), timeout=0.1)
+        except TimeoutError:
+            continue
+        try:
+            if model.admitted == 0:
+                await run_in_threadpool(model.unload_if_idle)
+        finally:
+            model.lock.release()
+
+
 def create_app(settings=None, model_factory=ModelService):
     settings = settings if settings is not None else Settings()
 
@@ -46,16 +62,22 @@ def create_app(settings=None, model_factory=ModelService):
     async def lifespan(app):
         handler = configure_logging(settings)
         cleanup = None
+        idle_cleanup = None
         try:
             await prune(settings)
             await run_in_threadpool(app.state.model.load)
             cleanup = asyncio.create_task(retention_loop(settings))
+            idle_cleanup = asyncio.create_task(idle_unload_loop(app.state.model))
             yield
         finally:
             if cleanup is not None:
                 cleanup.cancel()
                 with suppress(asyncio.CancelledError):
                     await cleanup
+            if idle_cleanup is not None:
+                idle_cleanup.cancel()
+                with suppress(asyncio.CancelledError):
+                    await idle_cleanup
             if app.state.model.jobs:
                 await asyncio.gather(*app.state.model.jobs, return_exceptions=True)
             log.removeHandler(handler)

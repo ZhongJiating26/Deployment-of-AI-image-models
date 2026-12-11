@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     max_images_per_request: Literal[1] = 1
     max_concurrent_inferences: Literal[1] = 1
     max_queue_length: int = Field(3, ge=0)
+    model_idle_timeout_seconds: int = Field(1800, ge=0)
     queue_wait_timeout_seconds: float = Field(120, gt=0, allow_inf_nan=False)
     request_timeout_seconds: float = Field(600, gt=0, allow_inf_nan=False)
     max_prompt_length: int = Field(4000, gt=0)
